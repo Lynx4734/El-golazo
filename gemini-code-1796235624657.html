@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GOL DE RAREZA | ANIMACIÓN PRO</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #1e293b; border-bottom: 1px solid #334155; }
+    h1 { font-size: 20px; font-weight: 900; color: #facc15; font-style: italic; }
+    .score-badge { background: #0284c7; color: #e0f2fe; font-size: 14px; font-weight: 800; padding: 6px 14px; border-radius: 8px; }
+
+    #main-stage { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 15px; overflow-y: auto; }
+
+    .chat-bubble { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 15px 20px; width: 100%; max-width: 650px; margin-bottom: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+    .q-step { font-size: 13px; font-weight: 800; color: #38bdf8; margin-bottom: 6px; }
+    .q-title { font-size: 19px; font-weight: 700; line-height: 1.3; color: #fff; }
+
+    .canvas-container { width: 100%; max-width: 650px; position: relative; border-radius: 12px; overflow: hidden; border: 2px solid #334155; box-shadow: 0 15px 40px rgba(0,0,0,0.6); }
+    canvas { width: 100%; height: 350px; display: block; background: #0f172a; }
+    
+    #overlay-result { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.3s; z-index: 10; pointer-events: none; }
+    #overlay-result.show { opacity: 1; pointer-events: auto; }
+    
+    .pts-display { font-size: 70px; font-weight: 900; text-shadow: 0 5px 20px rgba(0,0,0,0.9); margin-bottom: 5px; font-style: italic; }
+    .verdict-text { font-size: 18px; font-weight: 800; color: #fff; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; }
+    .btn-next { background: #facc15; color: #0f172a; border: none; padding: 14px 35px; border-radius: 8px; font-size: 16px; font-weight: 900; cursor: pointer; text-transform: uppercase; }
+
+    #input-zone { padding: 15px 20px 25px 20px; background: #0f172a; display: flex; justify-content: center; }
+    .input-wrapper { position: relative; width: 100%; max-width: 650px; display: flex; align-items: center; background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 8px 10px 8px 20px; }
+    .input-wrapper:focus-within { border-color: #38bdf8; }
+    input[type="text"] { flex: 1; background: transparent; border: none; color: #fff; font-size: 17px; outline: none; font-weight: 600; }
+    button#shoot-btn { background: #38bdf8; color: #0f172a; border: none; padding: 10px 20px; border-radius: 8px; font-size: 16px; font-weight: 900; cursor: pointer; text-transform: uppercase; }
+
+    #suggestions { position: absolute; bottom: calc(100% + 15px); left: 0; right: 0; background: #1e293b; border: 2px solid #334155; border-radius: 12px; max-height: 200px; overflow-y: auto; z-index: 20; box-shadow: 0 -10px 30px rgba(0,0,0,0.7); }
+    .sug-item { padding: 15px 20px; font-size: 16px; font-weight: 600; border-bottom: 1px solid #334155; cursor: pointer; color: #f8fafc; }
+    .sug-item:hover { background: #38bdf8; color: #0f172a; }
+    .error-msg { position: absolute; top: -35px; left: 0; color: #f87171; font-size: 14px; font-weight: 700; background: rgba(15,23,42,0.9); padding: 4px 12px; border-radius: 6px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>GOL DE RAREZA</h1>
+    <div class="score-badge" id="total-score-badge">TOTAL: 0 PTS</div>
+  </header>
+
+  <div id="main-stage">
+    <div class="chat-bubble">
+      <div class="q-step" id="q-step">RONDA 1 DE 7</div>
+      <div class="q-title" id="q-title">Cargando base de datos...</div>
+    </div>
+
+    <div class="canvas-container">
+      <canvas id="fieldCanvas" width="650" height="350"></canvas>
+      <div id="overlay-result">
+        <div class="pts-display" id="anim-pts"></div>
+        <div class="verdict-text" id="anim-verdict"></div>
+        <button class="btn-next" id="next-btn">SIGUIENTE GOL ➔</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="input-zone">
+    <div class="input-wrapper">
+      <div class="error-msg hidden" id="error-msg"></div>
+      <div id="suggestions" class="hidden"></div>
+      <input type="text" id="player-input" placeholder="Nombre del jugador..." autocomplete="off" disabled />
+      <button id="shoot-btn">CHUTAR</button>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // BASE DE DATOS Y LÓGICA DEL JUEGO
+    // ==========================================
+    let JUGADORES_DB = [];
+    
+    const DB_FALLBACK = [
+      { nombre: "Lionel Messi", pts: 50, tags: ["argentina", "barcelona", "psg", "balon_oro"] },
+      { nombre: "Toni Kroos", pts: 150, tags: ["alemania", "real madrid", "mundial"] },
+      { nombre: "Mesut Özil", pts: 300, tags: ["alemania", "real madrid", "arsenal"] },
+      { nombre: "Michael Owen", pts: 450, tags: ["inglaterra", "liverpool", "balon_oro"] },
+      { nombre: "Matthias Sammer", pts: 500, tags: ["alemania", "borussia dortmund", "balon_oro"] },
+      { nombre: "Iker Casillas", pts: 150, tags: ["espana", "real madrid", "portero", "mundial"] }
+    ];
+
+    const PREGUNTAS = [
+      { texto: "Nombra un jugador que haya ganado el Balón de Oro", tag: "balon_oro" },
+      { texto: "Un futbolista de nacionalidad Alemana", tag: "alemania" },
+      { texto: "Alguien que haya jugado en el Real Madrid", tag: "real madrid" },
+      { texto: "Un jugador que juegue de Portero", tag: "portero" },
+      { texto: "Un campeón del Mundo", tag: "mundial" },
+      { texto: "Un futbolista Inglés", tag: "inglaterra" },
+      { texto: "Alguien que haya jugado en el FC Barcelona", tag: "barcelona" }
+    ];
+
+    async function initDB() {
+      try {
+        const response = await fetch('jugadores.json');
+        if (!response.ok) throw new Error();
+        JUGADORES_DB = await response.json();
+      } catch (error) {
+        JUGADORES_DB = DB_FALLBACK;
+      }
+      loadStep();
+    }
+
+    let step = 0; let totalScore = 0;
+    const inputEl = document.getElementById('player-input');
+    const sugBox = document.getElementById('suggestions');
+    const shootBtn = document.getElementById('shoot-btn');
+    const errorEl = document.getElementById('error-msg');
+    const overlayRes = document.getElementById('overlay-result');
+    const canvas = document.getElementById('fieldCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function norm(s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); }
+    function showError(msg) { errorEl.textContent = msg; errorEl.classList.remove('hidden'); setTimeout(() => errorEl.classList.add('hidden'), 3000); }
+
+    function loadStep() {
+      if (step >= PREGUNTAS.length) { 
+        document.getElementById('q-title').textContent = "¡FIN DEL JUEGO! Puntos: " + totalScore;
+        document.querySelector('.canvas-container').classList.add('hidden');
+        document.getElementById('input-zone').classList.add('hidden');
+        return; 
+      }
+      document.getElementById('q-step').textContent = `RONDA ${step + 1} DE ${PREGUNTAS.length}`;
+      document.getElementById('q-title').textContent = PREGUNTAS[step].texto;
+      inputEl.value = ''; inputEl.disabled = false; sugBox.classList.add('hidden');
+      overlayRes.classList.remove('show');
+      drawIdleField();
+      inputEl.focus();
+    }
+
+    inputEl.addEventListener('input', () => {
+      const val = norm(inputEl.value);
+      if (val.length < 2) { sugBox.classList.add('hidden'); return; }
+      const matches = JUGADORES_DB.filter(j => norm(j.nombre).includes(val)).slice(0, 5);
+      if (matches.length === 0) { sugBox.classList.add('hidden'); return; }
+      sugBox.innerHTML = matches.map(m => `<div class="sug-item">${m.nombre}</div>`).join('');
+      sugBox.classList.remove('hidden');
+      sugBox.querySelectorAll('.sug-item').forEach(item => {
+        item.onclick = () => { inputEl.value = item.textContent; sugBox.classList.add('hidden'); inputEl.focus(); };
+      });
+    });
+
+    function fireShot() {
+      const val = norm(inputEl.value);
+      if (!val) return;
+      const player = JUGADORES_DB.find(j => norm(j.nombre) === val);
+      if (!player) { showError("Ese jugador no está en la base de datos."); return; }
+      if (!player.tags.includes(PREGUNTAS[step].tag)) { showError("El jugador no cumple el requisito."); return; }
+      
+      inputEl.disabled = true; sugBox.classList.add('hidden'); errorEl.classList.add('hidden');
+      totalScore += player.pts;
+      document.getElementById('total-score-badge').textContent = `TOTAL: ${totalScore} PTS`;
+      
+      animateKick(player.pts);
+    }
+
+    shootBtn.addEventListener('click', fireShot);
+    inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') fireShot(); });
+    document.getElementById('next-btn').addEventListener('click', () => { step++; loadStep(); });
+
+    // ============================================================================
+    // MOTOR GRÁFICO: CARRERILLA REALISTA Y LIMPIEZA DE ARTEFACTOS
+    // ============================================================================
+    function getColorByPts(pts) {
+      if (pts === 50) return "#34d399";  if (pts === 150) return "#facc15";
+      if (pts === 300) return "#fb923c"; if (pts === 450) return "#ef4444";
+      return "#fbbf24";
+    }
+
+    function drawSymmetricField() {
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, canvas.width, 100);
+      ctx.fillStyle = "#064e3b"; ctx.fillRect(0, 100, canvas.width, canvas.height - 100);
+      
+      let bands = [100, 115, 140, 175, 220, 280, 350];
+      for(let i=0; i<bands.length-1; i+=2) {
+         ctx.fillStyle = "#022c22"; ctx.fillRect(0, bands[i], canvas.width, bands[i+1] - bands[i]);
+      }
+
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 3;
+
+      // Línea de fondo
+      ctx.beginPath(); ctx.moveTo(0, 100); ctx.lineTo(650, 100); ctx.stroke();
+      // Área Pequeña
+      ctx.beginPath(); ctx.moveTo(250, 100); ctx.lineTo(230, 140); ctx.lineTo(420, 140); ctx.lineTo(400, 100); ctx.stroke();
+      // Área Grande
+      ctx.beginPath(); ctx.moveTo(150, 100); ctx.lineTo(60, 260); ctx.lineTo(590, 260); ctx.lineTo(500, 100); ctx.stroke();
+      // Punto de Penalti
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(325, 200, 4, 0, Math.PI*2); ctx.fill();
+
+      // PORTERÍA Y RED
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.beginPath(); ctx.moveTo(216, 30); ctx.lineTo(240, 45); ctx.lineTo(410, 45); ctx.lineTo(434, 30); ctx.lineTo(434, 100); ctx.lineTo(216, 100); ctx.fill();
+      
+      ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+      for(let i=0; i<=100; i+=10) {
+        let pxTop = 216 + (218 * (i/100)); let pxBot = 236 + (178 * (i/100));
+        ctx.beginPath(); ctx.moveTo(pxTop, 30); ctx.lineTo(pxBot, 95); ctx.stroke();
+      }
+      for(let i=0; i<=100; i+=15) {
+        let py = 30 + (65 * (i/100)); let pxLeft = 216 + (20 * (i/100)); let pxRight = 434 - (20 * (i/100));
+        ctx.beginPath(); ctx.moveTo(pxLeft, py); ctx.lineTo(pxRight, py); ctx.stroke();
+      }
+
+      // Postes y Larguero
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(212, 30, 8, 70); 
+      ctx.fillRect(430, 30, 8, 70); 
+      ctx.fillRect(212, 26, 226, 8); 
+    }
+
+    function drawStriker(t, px, py) {
+      ctx.save();
+      ctx.translate(px, py); 
+      
+      // Sombra
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.beginPath(); ctx.ellipse(0, 40, 25, 6, 0, 0, Math.PI*2); ctx.fill();
+
+      // Cálculo de animación de brazos y piernas para la carrerilla
+      let leftArmRot = 0; let rightArmRot = 0;
+      let leftLegY = 0; let kickY = 0;
+
+      if (t < 0.15) {
+          // Fase 1: Corriendo hacia el balón (Carrerilla)
+          let runCycle = Math.sin(t * 60); 
+          leftLegY = runCycle * 8;
+          kickY = -runCycle * 8;
+          leftArmRot = -runCycle * 0.5;
+          rightArmRot = runCycle * 0.5;
+      } else if (t < 0.20) {
+          // Fase 2: Planto pie de apoyo y preparo latigazo
+          leftLegY = 10;
+          kickY = 15; // Pierna muy atrás
+          leftArmRot = Math.PI / 5; // Abre el brazo izquierdo para equilibrarse
+          rightArmRot = -Math.PI / 6;
+      } else if (t < 0.25) {
+          // Fase 3: Impacto (Chute hacia delante)
+          leftLegY = 10;
+          kickY = -15; 
+          leftArmRot = Math.PI / 4;
+          rightArmRot = -Math.PI / 4;
+      } else {
+          // Fase 4: Sigue el movimiento (Balón ya volando)
+          leftLegY = 10;
+          kickY = -10;
+          leftArmRot = Math.PI / 4;
+          rightArmRot = -Math.PI / 5;
+      }
+
+      // Brazo Izquierdo
+      ctx.save(); ctx.translate(-22, -40); ctx.rotate(leftArmRot);
+      ctx.fillStyle = "#ffedd5"; ctx.beginPath(); ctx.roundRect(-4, 0, 8, 25, 4); ctx.fill(); 
+      ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.roundRect(-5, -5, 10, 15, 4); ctx.fill(); 
+      ctx.restore();
+
+      // Brazo Derecho
+      ctx.save(); ctx.translate(22, -40); ctx.rotate(rightArmRot);
+      ctx.fillStyle = "#ffedd5"; ctx.beginPath(); ctx.roundRect(-4, 0, 8, 25, 4); ctx.fill(); 
+      ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.roundRect(-5, -5, 10, 15, 4); ctx.fill(); 
+      ctx.restore();
+
+      // Pierna Izquierda (Apoyo)
+      ctx.fillStyle = "#f8fafc"; ctx.fillRect(-15, leftLegY+10, 9, 22); 
+      ctx.fillStyle = "#dc2626"; ctx.fillRect(-16, leftLegY-5, 11, 15); 
+      ctx.fillStyle = "#facc15"; ctx.fillRect(-18, leftLegY+32, 13, 10); 
+
+      // Pierna Derecha (Chuta)
+      ctx.save();
+      ctx.translate(5, 0); 
+      ctx.fillStyle = "#ffedd5"; ctx.fillRect(0, kickY+10, 9, 12); 
+      ctx.fillStyle = "#dc2626"; ctx.fillRect(-1, kickY-5, 11, 15); 
+      ctx.fillStyle = "#f8fafc"; ctx.fillRect(0, kickY+22, 9, 20); 
+      ctx.fillStyle = "#f97316"; ctx.fillRect(-2, kickY+42, 13, 12); 
+      ctx.restore();
+
+      // Torso y Dorsal
+      ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.roundRect(-22, -45, 44, 45, 10); ctx.fill();
+      ctx.fillStyle = "#facc15"; ctx.font = "bold 22px sans-serif"; ctx.textAlign = "center"; ctx.fillText("10", 0, -15);
+
+      // Cabeza
+      ctx.fillStyle = "#ffedd5"; ctx.beginPath(); ctx.arc(0, -60, 14, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(0, -64, 14, 0, Math.PI); ctx.fill(); 
+      
+      ctx.restore();
+    }
+
+    function drawGoalie(t, pts, targetX) {
+      let gx = 325, gy = 80;
+      let diveRot = 0;
+      
+      if (pts === 50) {
+        gy += t * 5; 
+      } else {
+        const dir = targetX < 325 ? -1 : 1;
+        gx += dir * (t * 85);
+        gy -= Math.sin(t * Math.PI) * 25;
+        diveRot = dir * (t * Math.PI / 2.5);
+      }
+      
+      ctx.save();
+      ctx.translate(gx, gy);
+      if (pts > 50) ctx.rotate(diveRot);
+      
+      ctx.fillStyle = "#1e293b"; ctx.fillRect(-10, 10, 7, 20); ctx.fillRect(3, 10, 7, 20);
+      ctx.fillStyle = "#a3e635"; ctx.beginPath(); ctx.roundRect(-15, -15, 30, 30, 5); ctx.fill();
+      ctx.fillStyle = "#ffedd5"; ctx.beginPath(); ctx.arc(0, -25, 11, 0, Math.PI*2); ctx.fill();
+      
+      if (pts > 50) {
+        ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(0, -45); ctx.lineWidth=7; ctx.strokeStyle="#a3e635"; ctx.stroke();
+        ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(0, -52, 9, 0, Math.PI*2); ctx.fill();
+      } else {
+        ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(-20, 5, 8, 0, Math.PI*2); ctx.arc(20, 5, 8, 0, Math.PI*2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Dibujo en estado reposo
+    function drawIdleField() {
+      ctx.clearRect(0,0, canvas.width, canvas.height);
+      drawSymmetricField(); 
+      drawGoalie(0, 50, 325); 
+      
+      // Dibujamos el balón ANTES del jugador para que nunca haya cortes o artefactos encima de su pierna
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(340, 275, 9, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#000"; ctx.fillRect(337, 272, 6, 6);
+      
+      // El jugador espera su turno un poco atrás
+      drawStriker(0, 295, 340); 
+    }
+
+    function animateKick(pts) {
+      let t = 0; let trail = [];
+      const colorStr = getColorByPts(pts);
+      const startX = 340, startY = 275;
+      
+      let targetX = 325; let targetY = 70;
+      if (pts === 50) { targetX = 325; targetY = 75; } 
+      else if (pts === 150) { targetX = 240; targetY = 85; } 
+      else if (pts === 300) { targetX = 410; targetY = 60; } 
+      else if (pts >= 450) { targetX = 230; targetY = 40; }  
+
+      const ctrlX = targetX < 325 ? targetX + 150 : targetX - 150;
+      const ctrlY = 150;
+      const speed = pts >= 450 ? 0.025 : 0.015; // Velocidad ajustada para que se disfrute la carrerilla
+
+      function frame() {
+        t += speed; if (t > 1) t = 1;
+        
+        let shakeX = 0, shakeY = 0;
+        if (pts >= 300 && t > 0.8 && t < 1) { shakeX = (Math.random()-0.5)*12; shakeY = (Math.random()-0.5)*12; }
+
+        ctx.save(); ctx.translate(shakeX, shakeY);
+        ctx.clearRect(0,0, canvas.width, canvas.height);
+        
+        drawSymmetricField(); 
+        drawGoalie(t, pts, targetX); 
+
+        // Cálculo de posición del jugador corriendo
+        let px = 325; let py = 290;
+        if (t < 0.2) {
+            let prog = t / 0.2; // Porcentaje de carrera (0 al 100%)
+            px = 295 + (30 * prog);
+            py = 340 - (50 * prog);
+        }
+
+        // Si el balón no ha salido, lo dibujamos en el suelo detrás del jugador
+        if (t <= 0.2) {
+            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(startX, startY, 9, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = "#000"; ctx.fillRect(startX-3, startY-3, 6, 6); 
+        }
+
+        drawStriker(t, px, py);
+
+        // A partir de 0.2, el balón vuela hacia la red
+        if (t > 0.2) {
+          const bt = (t - 0.2) / 0.8; const u = 1 - bt;
+          const bx = u*u*startX + 2*u*bt*ctrlX + bt*bt*targetX;
+          const by = u*u*startY + 2*u*bt*ctrlY + bt*bt*targetY;
+          const scale = 9 - (bt * 5); 
+
+          trail.push({x: bx, y: by, s: scale});
+          if (trail.length > (pts >= 450 ? 25 : 12)) trail.shift(); 
+
+          trail.forEach((p, i) => {
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.s + (pts>=450?5:2), 0, Math.PI*2);
+            ctx.fillStyle = colorStr; ctx.globalAlpha = i / trail.length; ctx.fill();
+          });
+          ctx.globalAlpha = 1;
+
+          ctx.beginPath(); ctx.arc(bx, by, scale, 0, Math.PI*2); ctx.fillStyle = "#fff"; ctx.fill();
+          ctx.fillStyle = "#000"; ctx.fillRect(bx-1, by-1, scale*0.6, scale*0.6); 
+          
+          if(t === 1 && pts >= 300) { ctx.beginPath(); ctx.arc(bx, by, 35, 0, Math.PI*2); ctx.fillStyle = "rgba(255, 255, 255, 0.8)"; ctx.fill(); }
+        }
+
+        ctx.restore();
+
+        if (t < 1) requestAnimationFrame(frame);
+        else finishShot(pts, colorStr);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function finishShot(pts, colorStr) {
+      document.getElementById('anim-pts').textContent = `+${pts}`;
+      document.getElementById('anim-pts').style.color = colorStr;
+      
+      let msg = "";
+      if (pts === 50) msg = "TIRO FLOJO... ATRAPADO 🧤";
+      else if (pts === 150) msg = "¡BUEN DISPARO, GOL! ⚽";
+      else if (pts === 300) msg = "¡VAYA ROSCA IMPARABLE! 💫";
+      else if (pts === 450) msg = "¡MISIL A LA ESCUADRA! 🔥";
+      else msg = "¡DORADO! LEYENDA PURA 👑";
+      
+      document.getElementById('anim-verdict').textContent = msg;
+      overlayRes.classList.add('show');
+    }
+
+    initDB();
+  </script>
+</body>
+</html>
